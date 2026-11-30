@@ -24,6 +24,7 @@ npm run dev
 
 Open the Vite URL shown in the terminal (normally http://localhost:5173). To run type-check and a
 production build, use `npm run typecheck` and `npm run build` in `frontend/`.
+Use Node.js 20.0.0 or newer.
 
 The service provides **local-development-only** guest sessions and in-memory games. They are lost
 when the backend exits. To play both sides, open the frontend in a different browser or private
