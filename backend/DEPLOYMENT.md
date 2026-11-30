@@ -24,7 +24,7 @@ The API and connector have no published ports. The only host port is the gateway
 On the Linux host:
 
 1. Create a remotely-managed Cloudflare Tunnel and configure its public hostname to route to `http://localhost:8080`. The connector shares the gateway network namespace, so this is not a host port. Use a Cloudflare Access policy as an additional preview gate if appropriate; the backend does not validate Access JWTs.
-2. Copy `deployment/.env.example` to `deployment/.env`. Set `PUBLIC_HOSTNAME` to the exact public hostname. Put the Tunnel token in `CF_TUNNEL_TOKEN` without committing or sharing the file. Keep `ICHESS_ALLOW_REGISTRATION=false` unless open registration is an intentional policy decision.
+2. Copy `deployment/.env.example` to `deployment/.env`. Set `PUBLIC_HOSTNAME` to the exact public hostname. Put the Tunnel token in `CF_TUNNEL_TOKEN` without committing or sharing the file. Keep `ICHESS_ALLOW_REGISTRATION=false` unless open registration is an intentional policy decision. For first-time staging account creation, restrict the hostname with Cloudflare Access first, briefly enable registration, create dedicated test accounts, then set it back to `false` and recreate the API service.
 3. Build and start the services:
 
    ```sh
@@ -45,8 +45,34 @@ On the Linux host:
    sh deployment/smoke-test.sh
    ```
 
-   They verify frontend/SPA responses, security headers, private health routes, and an unauthenticated API response with `no-store`.
-6. From a network outside the host, verify the public HTTPS hostname works, direct-origin access fails, health routes return 404, and API responses are not edge-cached. Verify signup/login, Secure cookies, CSRF, and game creation through the real hostname before inviting users.
+   They verify frontend/SPA responses, unique security headers, private health routes, and an unauthenticated API response with `no-store`. Set `SMOKE_BASE_URL=https://your-hostname` when running the same checks from outside the host.
+6. Exercise the authenticated path against a staging deployment. Use a dedicated test account; this creates one persistent test game and prints its ID:
+
+   ```sh
+   export ICHESS_TEST_BASE_URL=https://your-hostname
+   export ICHESS_TEST_ORIGIN=https://your-hostname
+   read -r ICHESS_TEST_USERNAME
+   export ICHESS_TEST_USERNAME
+   read -r -s ICHESS_TEST_PASSWORD
+   printf '\n'
+   export ICHESS_TEST_PASSWORD
+   python3 deployment/e2e-test.py
+   ```
+
+   The test logs in, checks secure cookie attributes and private/no-store responses, creates or reads a game, logs out, logs in again, and verifies the game remains available. It does not print credentials. Do not run it against a production account or database.
+7. Test a coordinated backup and isolated restore using the staging game ID from the previous test:
+
+   ```sh
+   export COMPOSE_PROJECT_NAME=inheritance-chess
+   export ICHESS_COMPOSE_ENV_FILE=deployment/.env
+   sh deployment/backup.sh /secure/backups/ichess-test-snapshot
+   python3 deployment/verify-backup.py /secure/backups/ichess-test-snapshot
+   export ICHESS_TEST_GAME_ID=PASTE_THE_TEST_GAME_ID_HERE
+   sh deployment/restore-test.sh /secure/backups/ichess-test-snapshot "$ICHESS_TEST_GAME_ID"
+   ```
+
+   `backup.sh` briefly stops the API to make a cross-database-consistent snapshot, then restarts it. It refuses to overwrite a destination and creates owner-only database files. The restore drill starts a separate Compose project on `127.0.0.1:18081`, checks login and the saved game against restored data, then removes only that isolated project and its volume. The backup contains sensitive account hashes and revocation data; encrypt it and store it separately before retaining or transferring it. Do not use a production backup for this drill.
+8. From a network outside the host, verify the public HTTPS hostname works, direct-origin access fails, health routes return 404, and API responses are not edge-cached. The authenticated test above should also be run through the real hostname before inviting users.
 
 For local-only validation, omit `--profile tunnel`; the gateway remains available only on `127.0.0.1:18080` by default. Never use `ichess_backend_server` for this deployment. Back up the game, account, and revocation databases together using the procedures below; do not remove the named volume to upgrade or redeploy.
 
@@ -61,13 +87,13 @@ Build `ichess_service` with the repository CMake preset. On Windows Debug its ex
 | `ICHESS_DB_PATH` | Absolute path to a SQLite file on local durable storage; parent directory must exist. |
 | `ICHESS_REVOCATION_DB_PATH` | Required absolute path to a dedicated revocation SQLite file in the same protected directory as the game database. |
 | `ICHESS_ACCOUNT_DB_PATH` | Required absolute path to a dedicated SQLite account database in that same protected directory. |
-| `ICHESS_ALLOW_REGISTRATION` | Optional `true` or `false`; defaults to `true`. Set `false` to close account creation while retaining login. |
+| `ICHESS_ALLOW_REGISTRATION` | Optional `true` or `false`; defaults to `true` for the native service. Compose explicitly defaults it to `false`. Set `false` to close account creation while retaining login. |
 | `ICHESS_MIN_FREE_STORAGE_BYTES` | Optional unsigned free-space reserve for the SQLite volume; defaults to 67108864 (64 MiB). Startup fails and readiness returns `503` below this reserve. |
 | `ICHESS_PORT` | Optional integer 1-65535; defaults to 8080. Binding is always `127.0.0.1`. |
 
 Missing or invalid configuration exits nonzero with a generic error. It never falls back to anonymous authentication or a public listener. Linux currently accepts ext-family, XFS, Btrfs, and ZFS backing filesystems; overlay/tmpfs/network storage is rejected by the runtime path policy. Verify your actual persistent mount before deployment.
 
-`deployment/ichess.service` is a systemd starting point with a dedicated account, restricted writable state directory, restart policy, and service hardening. Review it against the target distribution, install the executable at `/opt/inheritance-chess/bin/ichess_service`, and provision `/etc/ichess/service.env` with mode `0640` readable by the service group. Point the session file and all three databases into `/var/lib/ichess`; create any imported session file as the service user with mode `0600`. The unit is a template, not a verified host configuration.
+Docker Compose is the supported deployment path provided by this repository. No systemd unit is included.
 
 ## Preview Credentials
 
@@ -100,4 +126,4 @@ Run as a dedicated least-privilege account. Protect the database directory, incl
 
 Use each store's `backup_to(path)` online backup API or an equivalent consistent snapshot procedure for all three databases; do not copy only the main file while WAL writes are active. The helper requires a new destination and never overwrites an existing backup. Stop or quiesce writes while taking the three files so they represent a coherent recovery point. Test restore on a separate instance and verify accounts, participants, full move history/repetition, versions, outcomes, retries, clocks, and revocation behavior. A stale revocation backup can restore a previously revoked but unexpired credential, so rotate/remove affected credentials after recovery from an older snapshot. Encrypt backups and define retention. The service schedules bounded idempotency cleanup every 60 seconds; alert on `idempotency_maintenance_failed` and retain an offline cleanup procedure for extended outages.
 
-Before public release, review the account registration/recovery policy, password-hash cost under expected load, credential protection, and dependency vulnerability posture; complete Linux deployment verification, representative load tests, backup/restore drills for all three databases, and external verification that origin/health bypasses and edge caching are impossible. CI builds/tests on Linux, Windows, and macOS. Request budgets, cooperative execution checkpoints, redacted request correlation, and aggregate metrics are implemented but still require production load qualification. Social login is optional and can later authenticate through the session-issuer interface. Increment clocks remain unsupported.
+The deployment scripts make local and staging checks repeatable, but they do not prove a specific host, Cloudflare account, ingress policy, or expected traffic profile. Before inviting preview users, complete the real-host Tunnel and outside-network origin/cache checks, run the authenticated e2e and isolated backup/restore drills above, and qualify resource use on the target Linux host. Out-of-band password recovery is intentionally unsupported until a verified recovery channel is selected; keep the audience restricted and use dedicated preview accounts. CI builds/tests on Linux, Windows, and macOS. Request budgets, cooperative execution checkpoints, redacted request correlation, and aggregate metrics still require representative load qualification. Social login is optional and can later authenticate through the session-issuer interface. Increment clocks remain unsupported.

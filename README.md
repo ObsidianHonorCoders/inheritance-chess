@@ -33,6 +33,10 @@ Inheritance Chess is a modular C++ chess engine organized into focused component
 
 The provider-neutral C++ HTTP adapter is in `backend/`. Its routes follow [the OpenAPI contract](backend/openapi.yaml), and its production authentication and game-application dependencies are deliberately injected. A loopback-only, in-memory development server is available for local frontend play; it is not suitable for LAN or Cloudflare Tunnel exposure. See [the backend README](backend/README.md).
 
+### Deployment readiness
+
+The repository includes a Docker Compose path for a restricted private preview. See the [deployment runbook](backend/DEPLOYMENT.md) for setup, smoke and authenticated checks, and backup/restore drills. The deployment path has passed local container and CI-style tests, but the actual Cloudflare Tunnel, public hostname and origin isolation, target Linux storage, and representative load still need verification on the intended host before inviting users. Account recovery is not available until a trusted recovery channel is selected.
+
 ## Executable Entry Points
 
 - `domain/core/chess_game_handler/src/ichess_runner.cpp`: interactive runner executable (`ichess_runner`)
@@ -58,26 +62,36 @@ cmake -P cmake/build_and_run_project.cmake
 cmake -P cmake/build_2p_game_and_run.cmake
 ```
 
-## Repository Structure (Top Level)
+## Repository Structure
 
 ```
 inheritance-chess/
-	domain/
-		core/
-			chess_common_interface/
-			chess_pieces_logic/
-			chess_board_manager/
-			chess_translation_unit/
-			chess_event_system/
-			chess_game_handler/
-			chess_engine_interface/
-	backend/
-	frontend/
-	cmake/
-	docs/
-	tests/
-	CMakeLists.txt
-	README.md
+├── .github/workflows/       CI workflows
+├── backend/
+│   ├── deployment/          Backend service deployment files
+│   ├── include/             Backend public headers
+│   ├── src/                 HTTP service and application sources
+│   └── tests/               Backend tests
+├── cmake/                   Build, test, and runner scripts
+├── deployment/              Docker Compose, gateway, and deployment checks
+├── docs/                    Architecture, build, and testing documentation
+├── domain/core/             Chess domain libraries
+│   ├── chess_board_manager/
+│   ├── chess_common_interface/
+│   ├── chess_engine_interface/
+│   ├── chess_event_system/
+│   ├── chess_game_handler/
+│   ├── chess_pieces_logic/
+│   └── chess_translation_unit/
+├── frontend/
+│   ├── public/
+│   └── src/                 Web client
+├── tests/                   Top-level CMake tests
+├── CMakeLists.txt
+├── CMakePresets.json
+├── Doxyfile
+├── README.md
+└── CHANGELOG.md
 ```
 
 ## Project Management

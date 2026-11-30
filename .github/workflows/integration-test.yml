@@ -7,6 +7,72 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 jobs:
+  deployment-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - name: Build and verify disposable deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          env_file="$RUNNER_TEMP/ichess-deployment.env"
+          backup_dir="$RUNNER_TEMP/ichess-deployment-backup"
+          printf 'PUBLIC_HOSTNAME=chess.example.com\nCF_TUNNEL_TOKEN=\nICHESS_ALLOW_REGISTRATION=true\nLOCAL_SMOKE_PORT=18080\n' > "$env_file"
+          chmod 600 "$env_file"
+
+          compose() {
+            docker compose --project-name ichess-ci --env-file "$env_file" \
+              --file deployment/compose.yaml "$@"
+          }
+          cleanup() {
+            compose down --volumes --remove-orphans >/dev/null 2>&1 || true
+            rm -f "$env_file"
+            rm -rf "$backup_dir"
+          }
+          trap cleanup EXIT
+
+          compose up --build --detach
+          api_container=""
+          healthy=false
+          for attempt in $(seq 1 60); do
+            api_container="$(compose ps -q api)"
+            if [ -n "$api_container" ] && \
+              [ "$(docker inspect --format '{{.State.Health.Status}}' "$api_container" 2>/dev/null || true)" = "healthy" ]; then
+              healthy=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$healthy" != true ]; then
+            compose logs --tail 50 api
+            exit 1
+          fi
+
+          SMOKE_BASE_URL=http://127.0.0.1:18080 sh deployment/smoke-test.sh
+          test_username="deploytest$(openssl rand -hex 5)"
+          test_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          test_output="$(ICHESS_TEST_BASE_URL=http://127.0.0.1:18080 \
+            ICHESS_TEST_ORIGIN=https://chess.example.com \
+            ICHESS_TEST_REGISTER=true \
+            ICHESS_TEST_USERNAME="$test_username" \
+            ICHESS_TEST_PASSWORD="$test_password" \
+            python3 deployment/e2e-test.py)"
+          printf '%s\n' "$test_output"
+          game_id="$(printf '%s\n' "$test_output" | sed -n 's/^ICHESS_TEST_GAME_ID=//p')"
+          test -n "$game_id"
+
+          COMPOSE_PROJECT_NAME=ichess-ci ICHESS_COMPOSE_ENV_FILE="$env_file" \
+            sh deployment/backup.sh "$backup_dir"
+          python3 deployment/verify-backup.py "$backup_dir"
+          COMPOSE_PROJECT_NAME=ichess-ci ICHESS_COMPOSE_ENV_FILE="$env_file" \
+            ICHESS_TEST_ORIGIN=https://chess.example.com \
+            ICHESS_TEST_USERNAME="$test_username" ICHESS_TEST_PASSWORD="$test_password" \
+            ICHESS_TEST_GAME_ID="$game_id" \
+            sh deployment/restore-test.sh "$backup_dir" "$game_id"
+
   build-test-and-run:
     strategy:
       fail-fast: false
