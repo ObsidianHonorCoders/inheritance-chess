@@ -69,6 +69,15 @@ set(BACKEND_TEST_LIBS)
 if(ICHESS_BUILD_BACKEND)
     set(BACKEND_TEST_SOURCES
         ../backend/tests/test_http_api.cpp
+        ../backend/tests/test_sqlite_database.cpp
+        ../backend/tests/test_sqlite_game_operations.cpp
+        ../backend/tests/test_http_validation.cpp
+        ../backend/tests/test_session_authenticator.cpp
+        ../backend/tests/test_local_account_store.cpp
+        ../backend/tests/test_session_revocation_store.cpp
+        ../backend/tests/test_service_runtime.cpp
+        ../backend/tests/test_execution_budget.cpp
+        ../backend/tests/test_observability.cpp
         ../backend/tests/test_local_adapters.cpp
     )
     set(BACKEND_TEST_LIBS ichess_backend)
