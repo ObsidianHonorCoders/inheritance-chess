@@ -36,6 +36,32 @@ The service uses four workers and at most 64 queued connections, bounded keep-al
 
 The raw SQLite handle is exposed for storage integration and tests; callers must hold the database mutex for concurrent access and must not close the handle themselves. Normal consumers should use the application interface.
 
+The `ichess_backend_server` executable provides **local-development-only** implementations in
+`src/local_adapters.cpp`: ephemeral guest-cookie sessions and an in-memory game application that
+delegates move validation and game state to the C++ domain. It binds to `127.0.0.1` only. Games
+and sessions are lost at process exit. This is not a production host and must not be exposed to a
+LAN, reverse proxy, or Cloudflare Tunnel.
+
+For the SQLite-backed private preview service, see the implementation and configuration above;
+the local development executable is separate and does not provide production storage or identity.
+
+## Run the local development service
+
+From the repository root:
+
+```powershell
+cmake -S . -B build -DICHESS_BUILD_BACKEND=ON
+cmake --build build --target ichess_backend_server
+.\build\backend\ichess_backend_server.exe
+```
+
+The default port is 8080. Set `ICHESS_BACKEND_PORT` to choose another local port; update the
+frontend Vite proxy target in `frontend/vite.config.ts` to match.
+
+The local-only `POST /api/v1/dev/session` endpoint issues a guest cookie for the current browser.
+It accepts requests only from the configured localhost Vite origins. The endpoint deliberately
+does not exist in the production API contract.
+
 ## Security Requirements
 
 - Bind the eventual listener only to loopback or a private container network behind the reverse proxy. Use Cloudflare Tunnel for ingress; do not make the backend port public.

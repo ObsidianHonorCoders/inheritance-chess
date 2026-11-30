@@ -76,6 +76,7 @@ add_library(ichess_backend STATIC
     src/session_revocation_store.cpp
     src/service_runtime.cpp
     src/execution_budget.cpp
+    src/local_adapters.cpp
 )
 
 target_include_directories(ichess_backend PUBLIC
@@ -109,4 +110,15 @@ if(MSVC)
     target_compile_options(ichess_backend PRIVATE /W4)
 else()
     target_compile_options(ichess_backend PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(ichess_backend_server src/local_server_main.cpp)
+target_link_libraries(ichess_backend_server PRIVATE ichess_backend ctu cei)
+set_property(TARGET ichess_backend_server PROPERTY CXX_STANDARD 20)
+set_property(TARGET ichess_backend_server PROPERTY CXX_STANDARD_REQUIRED ON)
+
+if(MSVC)
+    target_compile_options(ichess_backend_server PRIVATE /W4)
+else()
+    target_compile_options(ichess_backend_server PRIVATE -Wall -Wextra -Wpedantic)
 endif()

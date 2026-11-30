@@ -78,6 +78,7 @@ if(ICHESS_BUILD_BACKEND)
         ../backend/tests/test_service_runtime.cpp
         ../backend/tests/test_execution_budget.cpp
         ../backend/tests/test_observability.cpp
+        ../backend/tests/test_local_adapters.cpp
     )
     set(BACKEND_TEST_LIBS ichess_backend)
 endif()
