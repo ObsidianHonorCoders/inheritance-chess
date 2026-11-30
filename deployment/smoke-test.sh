@@ -21,7 +21,19 @@ expect_status() {
 
 expect_status 200 /
 grep -qi '^Content-Security-Policy:' "$headers"
+grep -qi '^Referrer-Policy: no-referrer' "$headers"
 grep -qi '^X-Content-Type-Options: nosniff' "$headers"
+grep -qi '^X-Frame-Options: DENY' "$headers"
+grep -qi '^Permissions-Policy:' "$headers"
+grep -qi '^Strict-Transport-Security:' "$headers"
+
+for header in Content-Security-Policy Referrer-Policy X-Content-Type-Options X-Frame-Options Permissions-Policy Strict-Transport-Security; do
+    count="$(grep -ic "^$header:" "$headers")"
+    if [ "$count" -ne 1 ]; then
+        printf 'Expected exactly one %s header, got %s\n' "$header" "$count" >&2
+        exit 1
+    fi
+done
 
 expect_status 200 /settings
 grep -q '<div id="root"></div>' "$body"
