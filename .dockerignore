@@ -1,0 +1,14 @@
+.git
+.github
+build
+build_gtest
+bin
+obj
+doc
+html
+latex
+frontend/node_modules
+frontend/dist
+frontend/.vite
+deployment/.env
+**/*.log

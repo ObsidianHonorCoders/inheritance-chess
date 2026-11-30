@@ -85,6 +85,9 @@ export function PlayPage() {
   const [sessionReady, setSessionReady] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [joinCode, setJoinCode] = useState(gameIdFromUrl);
   const [game, setGame] = useState<GameSnapshot | null>(null);
   const [history, setHistory] = useState<ApiMoveRecord[]>([]);
@@ -171,6 +174,45 @@ export function PlayPage() {
     }
   };
 
+  const handleAuthentication = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (authMode === 'register') {
+        await gameApi.register(username.trim(), password);
+      } else {
+        await gameApi.login(username.trim(), password);
+      }
+      setPassword('');
+      setSessionReady(true);
+    } catch (requestError) {
+      if (authMode === 'register' && requestError instanceof GameApiError && requestError.status === 404) {
+        setError('Account registration is disabled. Ask the service operator to enable it.');
+      } else {
+        setError(displayError(requestError));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await gameApi.logout();
+      setSessionReady(false);
+      setGame(null);
+      setHistory([]);
+      setSearchParams({});
+    } catch (requestError) {
+      setError(displayError(requestError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreateGame = async () => {
     setBusy(true);
     setError(null);
@@ -248,7 +290,7 @@ export function PlayPage() {
   };
 
   if (!sessionChecked) {
-    return <PageTransition className="mx-auto max-w-xl py-12 text-center">Connecting to the local game service…</PageTransition>;
+    return <PageTransition className="mx-auto max-w-xl py-12 text-center">Connecting to the game service…</PageTransition>;
   }
 
   return (
@@ -259,27 +301,81 @@ export function PlayPage() {
           <p className="text-sm text-muted-foreground">Moves and legal-move validation run in the C++ backend.</p>
         </div>
         {sessionReady && (
-          <Button type="button" onClick={() => void handleCreateGame()} disabled={busy}>
-            <Swords />
-            New game
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" onClick={() => void handleCreateGame()} disabled={busy}>
+              <Swords />
+              New game
+            </Button>
+            {!import.meta.env.DEV && (
+              <Button type="button" variant="outline" onClick={() => void handleLogout()} disabled={busy}>
+                Sign out
+              </Button>
+            )}
+          </div>
         )}
       </header>
 
       {error && <p className="mb-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm" role="alert">{error}</p>}
 
       {!sessionReady ? (
-        <form className="mx-auto max-w-md space-y-3 rounded-lg border bg-card p-5" onSubmit={(event) => void handleGuestSession(event)}>
-          <h2 className="text-lg font-semibold">Local guest session</h2>
-          <p className="text-sm text-muted-foreground">
-            This development service keeps sessions and games in memory. It is only available on this computer.
-          </p>
-          <div className="space-y-1.5">
-            <Label htmlFor="guest-name">Display name</Label>
-            <Input id="guest-name" value={displayName} maxLength={32} required onChange={(event) => setDisplayName(event.target.value)} />
-          </div>
-          <Button type="submit" disabled={busy}>Continue</Button>
-        </form>
+        <div className="mx-auto max-w-md space-y-4 rounded-lg border bg-card p-5">
+          <form className="space-y-3" onSubmit={(event) => void handleAuthentication(event)}>
+            <h2 className="text-lg font-semibold">{authMode === 'login' ? 'Sign in' : 'Create an account'}</h2>
+            <p className="text-sm text-muted-foreground">
+              Sign in to create or join a persistent game. Passwords must be at least 12 characters.
+              Account registration may be disabled by the service operator.
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="account-username">Username</Label>
+              <Input
+                id="account-username"
+                autoComplete="username"
+                value={username}
+                minLength={3}
+                maxLength={32}
+                required
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="account-password">Password</Label>
+              <Input
+                id="account-password"
+                type="password"
+                autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                value={password}
+                minLength={12}
+                maxLength={1024}
+                required
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </div>
+            <Button type="submit" disabled={busy}>
+              {authMode === 'login' ? 'Sign in' : 'Create account'}
+            </Button>
+          </form>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0"
+            onClick={() => {
+              setAuthMode((mode) => mode === 'login' ? 'register' : 'login');
+              setError(null);
+            }}
+          >
+            {authMode === 'login' ? 'Need an account? Register' : 'Already have an account? Sign in'}
+          </Button>
+          {import.meta.env.DEV && (
+            <form className="space-y-3 border-t pt-4" onSubmit={(event) => void handleGuestSession(event)}>
+              <h3 className="font-medium">Local development guest</h3>
+              <div className="space-y-1.5">
+                <Label htmlFor="guest-name">Display name</Label>
+                <Input id="guest-name" value={displayName} maxLength={32} required onChange={(event) => setDisplayName(event.target.value)} />
+              </div>
+              <Button type="submit" variant="secondary" disabled={busy}>Continue as guest</Button>
+            </form>
+          )}
+        </div>
       ) : (
         <>
           <div className="mb-5 grid gap-4 rounded-lg border bg-card p-4 md:grid-cols-2">
@@ -319,8 +415,8 @@ export function PlayPage() {
                 </div>
                 {!game.players.black && (
                   <p className="mb-3 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
-                    Waiting for a Black player. Open this frontend in a different browser or private window,
-                    start a separate guest session, and join with the game ID above.
+                    Waiting for a Black player. Sign in with a separate account in another browser or private
+                    window, then join with the game ID above.
                   </p>
                 )}
                 <ChessBoard

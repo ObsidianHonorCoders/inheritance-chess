@@ -1,0 +1,91 @@
+name: inheritance-chess
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${LOCAL_SMOKE_PORT:-18080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.backend
+    restart: unless-stopped
+    network_mode: "service:gateway"
+    depends_on:
+      gateway:
+        condition: service_started
+    environment:
+      ICHESS_PUBLIC_ORIGIN: "https://${PUBLIC_HOSTNAME:?Set PUBLIC_HOSTNAME in deployment/.env}"
+      ICHESS_DB_PATH: /var/lib/ichess/games.sqlite
+      ICHESS_REVOCATION_DB_PATH: /var/lib/ichess/revocations.sqlite
+      ICHESS_ACCOUNT_DB_PATH: /var/lib/ichess/accounts.sqlite
+      ICHESS_ALLOW_REGISTRATION: "${ICHESS_ALLOW_REGISTRATION:-false}"
+      ICHESS_PORT: "8081"
+    volumes:
+      - ichess-data:/var/lib/ichess
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8081/api/v1/health/ready"]
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    profiles:
+      - tunnel
+    restart: unless-stopped
+    network_mode: "service:gateway"
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - tunnel
+      - --no-autoupdate
+      - run
+      - --token
+      - "${CF_TUNNEL_TOKEN:-}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  ichess-data:

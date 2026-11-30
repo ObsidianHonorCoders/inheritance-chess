@@ -45,6 +45,7 @@ build/
 build_gtest/
 bin/
 obj/
+/deployment/.env
 
 # Documentation folders
 doc/

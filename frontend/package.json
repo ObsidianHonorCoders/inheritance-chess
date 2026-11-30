@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Web frontend for the Inheritance Chess local development game service.",
+  "description": "Web frontend for the Inheritance Chess game service.",
   "engines": {
     "node": ">=20.0.0"
   },

@@ -2,9 +2,53 @@
 
 ## Supported Boundary
 
-`ichess_service` is a native C++ origin for restricted untimed or simple initial-time-only chess behind an HTTPS reverse proxy and Cloudflare Tunnel. It is not a Cloudflare Worker. Do not publish the origin port. Local username/password registration, login, password change, and account deletion are supported; provider identities and out-of-band account recovery are not. Cloudflare Access may provide an additional gate, but the application does not currently verify Access JWTs or use forwarded identity headers.
+`ichess_service` is a native C++ origin for restricted untimed or simple initial-time-only chess behind an HTTPS reverse proxy and Cloudflare Tunnel. It is not a Cloudflare Worker. Do not publish the origin port. Local username/password registration, login, password change, and account deletion are supported; provider identities and out-of-band account recovery are not. The production frontend provides sign-in and registration UI, with registration disabled by default in the Compose configuration. Cloudflare Access may provide an additional gate, but the application does not currently verify Access JWTs or use forwarded identity headers.
 
-The repository CI builds and tests Linux, Windows, and macOS; the local Windows Debug build and HTTP integration tests are verified. Linux filesystem policy, signals, process supervision, load, backups, and real Tunnel routing still require staging verification.
+The repository includes a single-host Docker Compose deployment in [`deployment/`](../deployment/). It keeps the API loopback-only by sharing its network namespace with the Nginx gateway and Tunnel connector, and persists the three SQLite stores in a named volume. Local container builds and proxy smoke tests do not replace verification on the target Linux host or against the real Cloudflare Tunnel.
+
+## Container deployment
+
+The supported layout is:
+
+```text
+Cloudflare HTTPS
+  -> remotely-managed cloudflared tunnel
+  -> Nginx gateway (127.0.0.1:8080 inside its shared container network namespace)
+       /          -> frontend static assets
+       /api/*     -> ichess_service (127.0.0.1:8081)
+  -> local persistent Docker volume for the three SQLite files
+```
+
+The API and connector have no published ports. The only host port is the gateway smoke-check port, bound to `127.0.0.1`; it is not publicly reachable. Nginx hides both health routes, disables API proxy caching, preserves browser session/CSRF/version/idempotency headers, strips identity and forwarded-IP headers, and sets frontend security headers. Account registration is disabled by default.
+
+On the Linux host:
+
+1. Create a remotely-managed Cloudflare Tunnel and configure its public hostname to route to `http://localhost:8080`. The connector shares the gateway network namespace, so this is not a host port. Use a Cloudflare Access policy as an additional preview gate if appropriate; the backend does not validate Access JWTs.
+2. Copy `deployment/.env.example` to `deployment/.env`. Set `PUBLIC_HOSTNAME` to the exact public hostname. Put the Tunnel token in `CF_TUNNEL_TOKEN` without committing or sharing the file. Keep `ICHESS_ALLOW_REGISTRATION=false` unless open registration is an intentional policy decision.
+3. Build and start the services:
+
+   ```sh
+   docker compose --env-file deployment/.env -f deployment/compose.yaml --profile tunnel up -d --build
+   ```
+
+4. Confirm service health and the actual backing filesystem:
+
+   ```sh
+   docker compose --env-file deployment/.env -f deployment/compose.yaml ps
+   docker compose --env-file deployment/.env -f deployment/compose.yaml exec api stat -f -c %T /var/lib/ichess
+   ```
+
+   Linux storage must be ext-family, XFS, Btrfs, or ZFS. The service intentionally rejects overlay, tmpfs, and network filesystems. Confirm the named volume is on durable host storage before using real accounts or games.
+5. Run the proxy smoke checks from a host with `curl` and a POSIX shell:
+
+   ```sh
+   sh deployment/smoke-test.sh
+   ```
+
+   They verify frontend/SPA responses, security headers, private health routes, and an unauthenticated API response with `no-store`.
+6. From a network outside the host, verify the public HTTPS hostname works, direct-origin access fails, health routes return 404, and API responses are not edge-cached. Verify signup/login, Secure cookies, CSRF, and game creation through the real hostname before inviting users.
+
+For local-only validation, omit `--profile tunnel`; the gateway remains available only on `127.0.0.1:18080` by default. Never use `ichess_backend_server` for this deployment. Back up the game, account, and revocation databases together using the procedures below; do not remove the named volume to upgrade or redeploy.
 
 ## Startup
 
@@ -31,9 +75,9 @@ The optional preview session file is a nonempty JSON array. Every entry has exac
 
 Keep this file out of Git, logs, images, frontend bundles, and shared folders. On Unix it must be a regular file owned by the service user with no group/other access (mode 0600). On Windows ownership must match the service account and its ACL may grant access only to that account, SYSTEM, and Administrators. Symlink/reparse credential files are rejected. Protect the parent directories as well; file checks do not protect against a privileged administrator.
 
-Provision each imported token to its intended preview browser only through a trusted, same-origin HTTPS mechanism that sets `__Host-ichess_session` with `Secure; HttpOnly; Path=/; SameSite=Strict`, no `Domain`, and expiry no later than the server session. Do not create a public endpoint that simply accepts a principal or returns these credentials. No browser onboarding UI is supplied. The in-process trusted session API also returns a secure `Set-Cookie` value for future provider integration.
+Provision each imported token to its intended preview browser only through a trusted, same-origin HTTPS mechanism that sets `__Host-ichess_session` with `Secure; HttpOnly; Path=/; SameSite=Strict`, no `Domain`, and expiry no later than the server session. Do not create a public endpoint that simply accepts a principal or returns these credentials. The Compose frontend provides account sign-in and optional registration; password recovery still requires operator support. The in-process trusted session API also returns a secure `Set-Cookie` value for future provider integration.
 
-The browser obtains its session-bound CSRF token from `GET /api/v1/session`; writes require that token and the exact Origin. Password changes use `POST /api/v1/auth/password` with `currentPassword` and `newPassword`, and revoke the account's existing sessions before issuing a replacement. There is no out-of-band reset route without a verified delivery channel. CSRF tokens regenerate when the service imports sessions after restart. Session credentials are held in memory, while revoked token digests are persisted in the dedicated revocation database. Removing an entry from the file has no live effect: remove the credential and restart to stop importing it. In-process integrations can call `revoke_session`; persisted revocation prevents a still-valid imported credential from becoming active again after restart.
+The browser obtains its session-bound CSRF token from `GET /api/v1/session`; writes require that token and the exact Origin. The production frontend supports sign-in, optional registration, and sign-out. Account creation is disabled by default in Compose; enable `ICHESS_ALLOW_REGISTRATION=true` only when an intentional signup window is required, then disable it again to close registration while retaining login. Password changes use `POST /api/v1/auth/password` with `currentPassword` and `newPassword`, and revoke the account's existing sessions before issuing a replacement. There is no out-of-band reset route without a verified delivery channel. CSRF tokens regenerate when the service imports sessions after restart. Session credentials are held in memory, while revoked token digests are persisted in the dedicated revocation database. Removing an entry from the file has no live effect: remove the credential and restart to stop importing it. In-process integrations can call `revoke_session`; persisted revocation prevents a still-valid imported credential from becoming active again after restart.
 
 ## Proxy and Tunnel
 

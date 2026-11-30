@@ -1,0 +1,44 @@
+FROM ubuntu:24.04 AS build
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        cmake \
+        g++ \
+        libssl-dev \
+        make \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY CMakeLists.txt CMakePresets.json ./
+COPY cmake ./cmake
+COPY domain ./domain
+COPY backend ./backend
+
+RUN cmake -S . -B /build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF \
+      -DICHESS_BUILD_BACKEND=ON \
+      -DOHC_ENABLE_WERROR=ON \
+    && cmake --build /build --target ichess_service --parallel 4
+
+FROM ubuntu:24.04 AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl libssl3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin ichess \
+    && install -d -o ichess -g ichess -m 0700 /var/lib/ichess
+
+COPY --from=build /build/backend/ichess_service /usr/local/bin/ichess_service
+
+USER 10001:10001
+EXPOSE 8081
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD curl --fail --silent http://127.0.0.1:8081/api/v1/health/ready || exit 1
+
+ENTRYPOINT ["/usr/local/bin/ichess_service"]

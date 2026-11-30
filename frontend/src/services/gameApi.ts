@@ -49,7 +49,7 @@ function requestHeaders(init: RequestInit, stateChanging: boolean): Headers {
   const headers = new Headers(init.headers);
   if (stateChanging) {
     headers.set('Content-Type', 'application/json');
-    if (!csrfToken) throw new Error('The session is not ready. Sign in as a local guest first.');
+    if (!csrfToken) throw new Error('The session is not ready. Sign in first.');
     headers.set('X-CSRF-Token', csrfToken);
     headers.set('Idempotency-Key', crypto.randomUUID());
   }
@@ -94,10 +94,36 @@ function post<T>(path: string, body: unknown, version?: number): Promise<T> {
   );
 }
 
+async function authenticate(path: string, username: string, password: string): Promise<void> {
+  const session = await request<{ csrfToken: string }>(
+    path,
+    {
+      method: 'POST',
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ username, password }),
+    },
+  );
+  csrfToken = session.csrfToken;
+}
+
 export const gameApi = {
   async getSession(): Promise<void> {
+    csrfToken = null;
     const session = await get<{ csrfToken: string }>('/api/v1/session');
     csrfToken = session.csrfToken;
+  },
+
+  login(username: string, password: string): Promise<void> {
+    return authenticate('/api/v1/auth/login', username, password);
+  },
+
+  register(username: string, password: string): Promise<void> {
+    return authenticate('/api/v1/auth/register', username, password);
+  },
+
+  async logout(): Promise<void> {
+    await request('/api/v1/auth/logout', { method: 'POST', body: JSON.stringify({}) }, true);
+    csrfToken = null;
   },
 
   async startGuestSession(displayName: string): Promise<void> {

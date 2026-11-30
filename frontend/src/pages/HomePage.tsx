@@ -68,18 +68,28 @@ export function HomePage() {
         </p>
       </section>
 
-      <section
-        className="mx-auto mb-8 max-w-3xl rounded-lg border border-warning/40 bg-warning/5 p-5"
-        aria-labelledby="features-limited-title"
-      >
-        <h2 id="features-limited-title" className="font-semibold">
-          Local development service
-        </h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Play uses temporary in-memory games and guest sessions on this computer. Analysis is not
-          available. Do not expose this development service to a network.
-        </p>
-      </section>
+      {import.meta.env.DEV ? (
+        <section
+          className="mx-auto mb-8 max-w-3xl rounded-lg border border-warning/40 bg-warning/5 p-5"
+          aria-labelledby="features-limited-title"
+        >
+          <h2 id="features-limited-title" className="font-semibold">
+            Local development service
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Guest sessions and games are temporary and stay in memory on this computer. Do not expose
+            this development service to a network. Analysis is not available.
+          </p>
+        </section>
+      ) : (
+        <section className="mx-auto mb-8 max-w-3xl rounded-lg border bg-card p-5">
+          <h2 className="font-semibold">Account-based preview</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Sign in to play games stored by the service. Account registration is controlled by the
+            service operator. Analysis is not available.
+          </p>
+        </section>
+      )}
 
       <ul className="mx-auto grid max-w-2xl gap-4 md:grid-cols-2">
         {ACTIONS.map((action, index) => (
